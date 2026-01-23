@@ -1,0 +1,4 @@
+"""
+CaseMind Test Suite
+"""
+
