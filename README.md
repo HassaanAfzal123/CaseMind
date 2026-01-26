@@ -85,15 +85,15 @@ venv\Scripts\activate  # Windows
 # Install dependencies
 pip install -r requirements.txt
 
-# Copy environment template
-copy .env.example .env
-# Edit .env with your OpenAI API key
+# Create .env file with your Gemini API key
+# Get your key from: https://aistudio.google.com/app/apikey
+echo GEMINI_API_KEY=your-key-here > .env
 ```
 
 ## Tech Stack
 - **Python 3.10+**
 - **FAISS** - Vector similarity search
-- **OpenAI API** - Embeddings (text-embedding-3-small) & Generation (GPT-4)
+- **Google Gemini API** - Embeddings (text-embedding-004) & Generation (gemini-2.0-flash)
 - **Pydantic** - Data validation
 - **Streamlit** - Demo UI (temporary)
 

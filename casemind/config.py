@@ -34,32 +34,32 @@ class Settings(BaseSettings):
     # ===================
     # API Keys
     # ===================
-    openai_api_key: str = Field(
+    gemini_api_key: str = Field(
         default="",
-        description="OpenAI API key for embeddings and generation"
+        description="Google Gemini API key for embeddings and generation"
     )
     
     # ===================
     # Model Configuration
     # ===================
-    # LEARNING POINT: text-embedding-3-small is cost-effective and good quality
-    # For production with budget, consider text-embedding-3-large
+    # LEARNING POINT: text-embedding-004 is Google's latest embedding model
+    # It produces 768-dimensional vectors (smaller than OpenAI's 1536)
     embedding_model: str = Field(
-        default="text-embedding-3-small",
-        description="OpenAI embedding model to use"
+        default="text-embedding-004",
+        description="Gemini embedding model to use"
     )
     
     # LEARNING POINT: Embedding dimension matters for FAISS index size
-    # text-embedding-3-small: 1536 dimensions
-    # You can reduce dimensions for faster search (with some quality loss)
+    # text-embedding-004: 768 dimensions
+    # Smaller dimension = faster search, less storage
     embedding_dimension: int = Field(
-        default=1536,
+        default=768,
         description="Dimension of embedding vectors"
     )
     
     generation_model: str = Field(
-        default="gpt-4o-mini",
-        description="OpenAI model for text generation"
+        default="gemini-2.0-flash",
+        description="Gemini model for text generation"
     )
     
     # ===================
