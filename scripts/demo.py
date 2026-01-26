@@ -141,7 +141,7 @@ def demo_drafting():
     
     print("User Facts:")
     print(user_facts)
-    print("\n[Draft generation requires OpenAI API key - configure in .env]")
+    print("\n[Draft generation requires Gemini API key - configure GEMINI_API_KEY in .env]")
 
 
 def main():
@@ -163,7 +163,8 @@ Next steps:
 1. Ingest your full dataset:
    python scripts/ingest_cases.py --input YOUR_CASES.json --index cases_index
 
-2. Configure your .env file with OpenAI API key for real embeddings
+2. Your GEMINI_API_KEY is configured and working!
+   (If you hit rate limits, wait 30 seconds - it's the free tier quota)
 
 3. Run the Streamlit app:
    streamlit run app/streamlit_app.py

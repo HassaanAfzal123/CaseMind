@@ -290,11 +290,11 @@ def main():
     logger.info(f"Dry run: {args.dry_run}")
     logger.info("=" * 60)
     
-    # Check if OpenAI API key is configured
-    if not settings.openai_api_key and not args.dry_run:
+    # Check if Gemini API key is configured
+    if not settings.gemini_api_key and not args.dry_run:
         logger.warning(
-            "No OpenAI API key configured. Embeddings will be dummy vectors. "
-            "Set OPENAI_API_KEY in .env for real embeddings."
+            "No Gemini API key configured. Embeddings will be dummy vectors. "
+            "Set GEMINI_API_KEY in .env for real embeddings."
         )
     
     # Run ingestion
