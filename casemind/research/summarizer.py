@@ -1,8 +1,8 @@
 """
-Case Summarization for Legal Research
-======================================
+Case Summarization for Legal Research (Gemini Version)
+=======================================================
 
-This module provides AI-assisted case summarization.
+This module provides AI-assisted case summarization using Google's Gemini.
 
 LEARNING POINT (RAG - Generation):
 Summarization is a GENERATION task that uses case content as context.
@@ -21,7 +21,12 @@ Key principles for legal summarization:
 import logging
 from typing import Optional, List
 
-from openai import OpenAI
+try:
+    from google import genai
+    from google.genai import types
+    GENAI_AVAILABLE = True
+except ImportError:
+    GENAI_AVAILABLE = False
 
 from casemind.config import settings
 from casemind.data.models import CourtCase, CaseSearchResult
@@ -63,7 +68,7 @@ FORMAT YOUR SUMMARY AS:
 
 class CaseSummarizer:
     """
-    AI-assisted case summarization.
+    AI-assisted case summarization using Gemini.
     
     LEARNING POINT:
     Summarization uses LLM generation but:
@@ -86,16 +91,20 @@ class CaseSummarizer:
         Initialize the summarizer.
         
         Args:
-            api_key: OpenAI API key (default from settings)
+            api_key: Gemini API key (default from settings)
             model: Model to use (default from settings)
         """
-        self.api_key = api_key or settings.openai_api_key
-        self.model = model or settings.generation_model
+        self.api_key = api_key or settings.gemini_api_key
+        self.model_name = model or settings.generation_model
         
-        if self.api_key:
-            self.client = OpenAI(api_key=self.api_key)
+        self.client = None
+        if self.api_key and GENAI_AVAILABLE:
+            try:
+                self.client = genai.Client(api_key=self.api_key)
+                logger.info(f"Gemini configured for summarization: {self.model_name}")
+            except Exception as e:
+                logger.warning(f"Failed to configure Gemini: {e}")
         else:
-            self.client = None
             logger.warning("No API key configured. Summarization will use placeholder.")
     
     def summarize(
@@ -136,17 +145,24 @@ class CaseSummarizer:
             return self._placeholder_summary(case)
         
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": SUMMARIZE_SYSTEM_PROMPT},
-                    {"role": "user", "content": f"{length_instruction}\n\n---\n\n{content}"}
-                ],
-                temperature=0.3,  # Low temperature for factual accuracy
-                max_tokens=1500,
+            prompt = f"""{SUMMARIZE_SYSTEM_PROMPT}
+
+{length_instruction}
+
+---
+
+{content}"""
+            
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.3,  # Low temperature for factual accuracy
+                    max_output_tokens=1500,
+                )
             )
             
-            return response.choices[0].message.content
+            return response.text
             
         except Exception as e:
             logger.error(f"Summarization failed: {e}")
@@ -169,17 +185,24 @@ class CaseSummarizer:
             return f"**{result.title}**\n\n{result.snippet}"
         
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": SUMMARIZE_SYSTEM_PROMPT},
-                    {"role": "user", "content": f"Provide a brief summary (about 150 words) of this case content:\n\n---\n\n{result.full_text}"}
-                ],
-                temperature=0.3,
-                max_tokens=500,
+            prompt = f"""{SUMMARIZE_SYSTEM_PROMPT}
+
+Provide a brief summary (about 150 words) of this case content:
+
+---
+
+{result.full_text}"""
+            
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.3,
+                    max_output_tokens=500,
+                )
             )
             
-            return f"**{result.title}**\n\n{response.choices[0].message.content}"
+            return f"**{result.title}**\n\n{response.text}"
             
         except Exception as e:
             logger.error(f"Summarization failed: {e}")
@@ -224,7 +247,7 @@ Information extracted from case metadata:
 - Matter: {case.matter or 'Not specified'}
 
 ## Note
-Full AI summarization requires OpenAI API key configuration.
+Full AI summarization requires Gemini API key configuration.
 The case text is available for manual review.
 """
     
@@ -259,4 +282,3 @@ def summarize_case(case: CourtCase) -> str:
     """
     summarizer = CaseSummarizer()
     return summarizer.summarize(case)
-

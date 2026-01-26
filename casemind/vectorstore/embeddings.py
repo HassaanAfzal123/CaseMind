@@ -1,8 +1,8 @@
 """
-Embedding Generation for CaseMind
-==================================
+Embedding Generation for CaseMind (Gemini Version)
+====================================================
 
-This module handles converting text into vector embeddings using OpenAI's API.
+This module handles converting text into vector embeddings using Google's Gemini API.
 
 LEARNING POINT (RAG - Embeddings):
 Embeddings are numerical representations of text that capture semantic meaning.
@@ -10,22 +10,27 @@ Similar texts have similar embeddings (close in vector space).
 
 Key concepts:
 1. EMBEDDING MODEL: The AI model that converts text to vectors
-2. DIMENSION: Size of the vector (1536 for text-embedding-3-small)
+2. DIMENSION: Size of the vector (768 for text-embedding-004)
 3. BATCH EMBEDDING: Processing multiple texts at once (faster, cheaper)
 4. NORMALIZATION: Ensuring vectors have unit length for cosine similarity
 
-WHY text-embedding-3-small:
-- Good balance of quality and cost
-- 1536 dimensions (reasonable storage)
-- Supports up to 8191 tokens
-- ~$0.02 per 1M tokens
+WHY text-embedding-004:
+- Google's latest embedding model
+- 768 dimensions (efficient storage)
+- Good quality for semantic search
+- Free tier available
 """
 
 import logging
 from typing import List, Optional
 import numpy as np
 
-from openai import OpenAI
+try:
+    from google import genai
+    from google.genai import types
+    GENAI_AVAILABLE = True
+except ImportError:
+    GENAI_AVAILABLE = False
 
 from casemind.config import settings
 
@@ -34,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 class EmbeddingGenerator:
     """
-    Generate embeddings using OpenAI's API.
+    Generate embeddings using Google's Gemini API.
     
     LEARNING POINT:
     This class is intentionally simple. In production, you might add:
@@ -63,20 +68,27 @@ class EmbeddingGenerator:
         Initialize the embedding generator.
         
         Args:
-            api_key: OpenAI API key (default from settings)
+            api_key: Gemini API key (default from settings)
             model: Embedding model name (default from settings)
             dimension: Embedding dimension (default from settings)
         """
-        self.api_key = api_key or settings.openai_api_key
+        self.api_key = api_key or settings.gemini_api_key
         self.model = model or settings.embedding_model
         self.dimension = dimension or settings.embedding_dimension
         
-        # Initialize OpenAI client
-        if self.api_key:
-            self.client = OpenAI(api_key=self.api_key)
+        # Initialize Gemini client
+        self.client = None
+        if self.api_key and GENAI_AVAILABLE:
+            try:
+                self.client = genai.Client(api_key=self.api_key)
+                logger.info(f"Gemini API configured with model: {self.model}")
+            except Exception as e:
+                logger.warning(f"Failed to configure Gemini: {e}")
         else:
-            self.client = None
-            logger.warning("No OpenAI API key configured. Embeddings will use dummy vectors.")
+            if not GENAI_AVAILABLE:
+                logger.warning("google-genai not installed. Run: pip install google-genai")
+            else:
+                logger.warning("No Gemini API key configured. Embeddings will use dummy vectors.")
     
     def embed_text(self, text: str) -> np.ndarray:
         """
@@ -103,11 +115,13 @@ class EmbeddingGenerator:
             return self._dummy_embedding(text)
         
         try:
-            response = self.client.embeddings.create(
+            # Gemini embedding API (new google-genai package)
+            result = self.client.models.embed_content(
                 model=self.model,
-                input=text,
+                contents=text,
+                config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
             )
-            embedding = response.data[0].embedding
+            embedding = result.embeddings[0].values
             return np.array(embedding, dtype=np.float32)
             
         except Exception as e:
@@ -124,11 +138,8 @@ class EmbeddingGenerator:
         
         LEARNING POINT (RAG - Batch Processing):
         Batch embedding is MUCH faster than one-by-one:
-        - Single API call instead of many
+        - Fewer API calls
         - Better rate limit utilization
-        - OpenAI supports up to 2048 texts per batch
-        
-        We use batch_size=100 by default for safety.
         
         Args:
             texts: List of texts to embed
@@ -150,38 +161,21 @@ class EmbeddingGenerator:
         for i in range(0, len(texts), batch_size):
             batch = texts[i:i + batch_size]
             
-            # Filter empty texts (OpenAI API doesn't like them)
-            batch_cleaned = []
-            empty_indices = []
-            
-            for idx, text in enumerate(batch):
-                if text and text.strip():
-                    batch_cleaned.append(text)
-                else:
-                    empty_indices.append(idx)
-            
             try:
-                if batch_cleaned:
-                    response = self.client.embeddings.create(
-                        model=self.model,
-                        input=batch_cleaned,
-                    )
-                    
-                    batch_embeddings = [item.embedding for item in response.data]
-                else:
-                    batch_embeddings = []
-                
-                # Re-insert zero vectors for empty texts
-                result = []
-                clean_idx = 0
-                for idx in range(len(batch)):
-                    if idx in empty_indices:
-                        result.append(np.zeros(self.dimension))
+                # Process each text in batch
+                batch_embeddings = []
+                for text in batch:
+                    if text and text.strip():
+                        result = self.client.models.embed_content(
+                            model=self.model,
+                            contents=text,
+                            config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
+                        )
+                        batch_embeddings.append(result.embeddings[0].values)
                     else:
-                        result.append(batch_embeddings[clean_idx])
-                        clean_idx += 1
+                        batch_embeddings.append(np.zeros(self.dimension).tolist())
                 
-                all_embeddings.extend(result)
+                all_embeddings.extend(batch_embeddings)
                 
             except Exception as e:
                 logger.error(f"Batch embedding failed: {e}")
@@ -194,9 +188,9 @@ class EmbeddingGenerator:
         Generate embedding for a search query.
         
         LEARNING POINT:
-        Some embedding models use different processing for queries vs documents.
-        OpenAI's models don't distinguish, but we keep this method separate
-        in case we switch to a model that does (e.g., E5 models).
+        Gemini uses different task_types for queries vs documents:
+        - RETRIEVAL_QUERY: for search queries
+        - RETRIEVAL_DOCUMENT: for documents being searched
         
         Args:
             query: Search query
@@ -204,7 +198,24 @@ class EmbeddingGenerator:
         Returns:
             Query embedding vector
         """
-        return self.embed_text(query)
+        if not query or not query.strip():
+            return np.zeros(self.dimension, dtype=np.float32)
+        
+        if not self.client:
+            return self._dummy_embedding(query)
+        
+        try:
+            result = self.client.models.embed_content(
+                model=self.model,
+                contents=query,
+                config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
+            )
+            embedding = result.embeddings[0].values
+            return np.array(embedding, dtype=np.float32)
+            
+        except Exception as e:
+            logger.error(f"Query embedding failed: {e}")
+            raise
     
     def _dummy_embedding(self, text: str) -> np.ndarray:
         """
@@ -240,4 +251,3 @@ def embed_texts(texts: List[str]) -> np.ndarray:
     """
     generator = EmbeddingGenerator()
     return generator.embed_batch(texts)
-

@@ -1,8 +1,8 @@
 """
-RAG Pipeline for Document Drafting
-===================================
+RAG Pipeline for Document Drafting (Gemini Version)
+=====================================================
 
-This module implements RAG for generating legal document drafts.
+This module implements RAG for generating legal document drafts using Gemini.
 
 LEARNING POINT (RAG - The Complete Pipeline):
 This is a full RAG implementation:
@@ -30,7 +30,12 @@ import logging
 from typing import List, Dict, Any, Optional
 import numpy as np
 
-from openai import OpenAI
+try:
+    from google import genai
+    from google.genai import types
+    GENAI_AVAILABLE = True
+except ImportError:
+    GENAI_AVAILABLE = False
 
 from casemind.config import settings
 from casemind.vectorstore.embeddings import EmbeddingGenerator
@@ -62,7 +67,7 @@ You are helping create a draft, not providing legal advice.
 
 class DraftingPipeline:
     """
-    RAG pipeline for legal document drafting.
+    RAG pipeline for legal document drafting using Gemini.
     
     LEARNING POINT (RAG Architecture):
     
@@ -110,17 +115,19 @@ class DraftingPipeline:
         Initialize the drafting pipeline.
         
         Args:
-            api_key: OpenAI API key
+            api_key: Gemini API key
             model: Generation model to use
         """
-        self.api_key = api_key or settings.openai_api_key
-        self.model = model or settings.generation_model
+        self.api_key = api_key or settings.gemini_api_key
+        self.model_name = model or settings.generation_model
         self.embedder = EmbeddingGenerator(api_key=self.api_key)
         
-        if self.api_key:
-            self.client = OpenAI(api_key=self.api_key)
-        else:
-            self.client = None
+        self.client = None
+        if self.api_key and GENAI_AVAILABLE:
+            try:
+                self.client = genai.Client(api_key=self.api_key)
+            except Exception as e:
+                logger.warning(f"Failed to configure Gemini: {e}")
     
     def generate(
         self,
@@ -222,12 +229,17 @@ class DraftingPipeline:
         query_embedding = self.embedder.embed_query(query)
         
         # Step 2: Find relevant chunks (simple cosine similarity)
-        similarities = np.dot(chunk_embeddings, query_embedding)
-        top_indices = np.argsort(similarities)[-3:][::-1]  # Top 3
-        relevant_content = "\n".join([content_chunks[i] for i in top_indices])
+        if len(chunk_embeddings) > 0:
+            similarities = np.dot(chunk_embeddings, query_embedding)
+            top_indices = np.argsort(similarities)[-3:][::-1]  # Top 3
+            relevant_content = "\n".join([content_chunks[i] for i in top_indices])
+        else:
+            relevant_content = "No content provided"
         
         # Step 3: Build prompt
-        prompt = f"""Generate the {section.name} section for a {template.title}.
+        prompt = f"""{DRAFTING_SYSTEM_PROMPT}
+
+Generate the {section.name} section for a {template.title}.
 
 SECTION DESCRIPTION: {section.description}
 {f'HINT: {section.prompt_hint}' if section.prompt_hint else ''}
@@ -244,17 +256,16 @@ If essential information is missing, use [TO BE FILLED].
 """
         
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": DRAFTING_SYSTEM_PROMPT},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.4,  # Slightly creative but factual
-                max_tokens=1000,
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.4,  # Slightly creative but factual
+                    max_output_tokens=1000,
+                )
             )
             
-            return response.choices[0].message.content.strip()
+            return response.text.strip()
             
         except Exception as e:
             logger.error(f"Section generation failed: {e}")
@@ -340,4 +351,3 @@ def generate_draft(
     """
     pipeline = DraftingPipeline()
     return pipeline.generate(document_type, facts, details)
-
