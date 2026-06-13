@@ -42,18 +42,18 @@ class Settings(BaseSettings):
     # ===================
     # Model Configuration
     # ===================
-    # LEARNING POINT: text-embedding-004 is Google's latest embedding model
+    # LEARNING POINT: gemini-embedding-001 is Google's embedding model
     # It produces 768-dimensional vectors (smaller than OpenAI's 1536)
     embedding_model: str = Field(
-        default="text-embedding-004",
+        default="models/gemini-embedding-001",
         description="Gemini embedding model to use"
     )
     
     # LEARNING POINT: Embedding dimension matters for FAISS index size
-    # text-embedding-004: 768 dimensions
+    # gemini-embedding-001: 3072 dimensions
     # Smaller dimension = faster search, less storage
     embedding_dimension: int = Field(
-        default=768,
+        default=3072,
         description="Dimension of embedding vectors"
     )
     
